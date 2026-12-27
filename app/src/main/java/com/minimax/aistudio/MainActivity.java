@@ -6,9 +6,23 @@ import android.content.Intent;
 import android.net.Uri;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.view.Gravity;
+import android.view.View;
 import android.widget.*;
+
 import androidx.appcompat.app.AppCompatActivity;
+
+import org.json.JSONObject;
+import org.json.JSONArray;
+
+import java.net.URL;
+import java.net.HttpURLConnection;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
 
 public class MainActivity extends AppCompatActivity {
 
@@ -16,10 +30,16 @@ public class MainActivity extends AppCompatActivity {
     int purple = Color.rgb(139, 92, 246);
     int white = Color.WHITE;
 
+    String WORKER_URL =
+        "https://long-butterfly-8f52.supergirl-513513.workers.dev";
+
     LinearLayout layout;
     EditText prompt;
     ImageView imagePreview;
+    ImageView generatedPreview;
     TextView imageStatus;
+    TextView generatedStatus;
+
     String resolution = "4 MP";
     Uri selectedImageUri = null;
 
@@ -68,7 +88,7 @@ public class MainActivity extends AppCompatActivity {
         layout.addView(upload);
 
         imagePreview = new ImageView(this);
-        imagePreview.setVisibility(android.view.View.GONE);
+        imagePreview.setVisibility(View.GONE);
         imagePreview.setAdjustViewBounds(true);
         imagePreview.setScaleType(ImageView.ScaleType.FIT_CENTER);
         imagePreview.setBackgroundColor(Color.rgb(39, 36, 47));
@@ -77,6 +97,7 @@ public class MainActivity extends AppCompatActivity {
             new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 500
             );
+
         imageParams.setMargins(0, 15, 0, 5);
         layout.addView(imagePreview, imageParams);
 
@@ -108,27 +129,56 @@ public class MainActivity extends AppCompatActivity {
         Button generate = makeButton("✦ Generate Image");
         layout.addView(generate);
 
+        addHeading("Generated Image");
+
+        generatedStatus = new TextView(this);
+        generatedStatus.setText("Your generated image will appear here.");
+        generatedStatus.setTextColor(Color.LTGRAY);
+        generatedStatus.setGravity(Gravity.CENTER);
+        layout.addView(generatedStatus);
+
+        generatedPreview = new ImageView(this);
+        generatedPreview.setAdjustViewBounds(true);
+        generatedPreview.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        generatedPreview.setBackgroundColor(Color.rgb(39, 36, 47));
+
+        LinearLayout.LayoutParams generatedParams =
+            new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 500
+            );
+
+        generatedParams.setMargins(0, 12, 0, 12);
+        layout.addView(generatedPreview, generatedParams);
+
         generate.setOnClickListener(v -> {
             String text = prompt.getText().toString().trim();
 
             if (text.isEmpty()) {
                 prompt.setError("Please describe your image");
-            } else {
-                Toast.makeText(this,
-                    "AI connection will be added next.",
-                    Toast.LENGTH_LONG).show();
+                return;
             }
+
+            generate.setEnabled(false);
+            generatedPreview.setImageDrawable(null);
+            generatedStatus.setText("Generating image... Please wait.");
+
+            new Thread(() -> {
+                try {
+                    generateImage(text);
+
+                } catch (Exception e) {
+                    runOnUiThread(() -> {
+                        generatedStatus.setText(
+                            "Error: " + e.getMessage()
+                        );
+                        generate.setEnabled(true);
+                    });
+                }
+            }).start();
+
+            generate.setTag("busy");
+            generate.setText("Generating...");
         });
-
-        addHeading("Generated Image");
-
-        TextView preview = new TextView(this);
-        preview.setText("Your generated image will appear here.");
-        preview.setTextColor(Color.LTGRAY);
-        preview.setGravity(Gravity.CENTER);
-        preview.setBackgroundColor(Color.rgb(39, 36, 47));
-        preview.setHeight(230);
-        layout.addView(preview);
 
         TextView footer = new TextView(this);
         footer.setText("MiniMax AI Studio • Version 1.0");
@@ -136,6 +186,158 @@ public class MainActivity extends AppCompatActivity {
         footer.setGravity(Gravity.CENTER);
         footer.setPadding(0, 30, 0, 10);
         layout.addView(footer);
+
+        generate.setOnClickListener(v -> {
+            String text = prompt.getText().toString().trim();
+
+            if (text.isEmpty()) {
+                prompt.setError("Please describe your image");
+                return;
+            }
+
+            generate.setEnabled(false);
+            generate.setText("Generating...");
+            generatedStatus.setText("Generating image... Please wait.");
+
+            new Thread(() -> {
+                try {
+                    generateImage(text);
+                } catch (Exception e) {
+                    runOnUiThread(() -> {
+                        generatedStatus.setText(
+                            "Error: " + e.getMessage()
+                        );
+                        generate.setEnabled(true);
+                        generate.setText("✦ Generate Image");
+                    });
+                }
+            }).start();
+        });
+    }
+
+    void generateImage(String text) throws Exception {
+
+        URL url = new URL(WORKER_URL);
+
+        HttpURLConnection connection =
+            (HttpURLConnection) url.openConnection();
+
+        connection.setRequestMethod("POST");
+        connection.setConnectTimeout(30000);
+        connection.setReadTimeout(240000);
+        connection.setDoOutput(true);
+        connection.setRequestProperty(
+            "Content-Type", "application/json"
+        );
+
+        JSONObject body = new JSONObject();
+        body.put("prompt", text);
+        body.put("resolution", resolution);
+        body.put("aspect", "auto");
+
+        OutputStream output = connection.getOutputStream();
+        output.write(body.toString().getBytes("UTF-8"));
+        output.close();
+
+        int statusCode = connection.getResponseCode();
+
+        InputStream responseStream =
+            statusCode >= 200 && statusCode < 300
+            ? connection.getInputStream()
+            : connection.getErrorStream();
+
+        BufferedReader reader = new BufferedReader(
+            new InputStreamReader(responseStream)
+        );
+
+        StringBuilder response = new StringBuilder();
+        String line;
+
+        while ((line = reader.readLine()) != null) {
+            response.append(line);
+        }
+
+        reader.close();
+        connection.disconnect();
+
+        JSONObject responseJson =
+            new JSONObject(response.toString());
+
+        if (statusCode < 200 || statusCode >= 300) {
+            throw new Exception(
+                responseJson.optString("error", "Server error")
+            );
+        }
+
+        if (!responseJson.optBoolean("success")) {
+            throw new Exception(
+                responseJson.optString("error", "Generation failed")
+            );
+        }
+
+        JSONArray results = responseJson.optJSONArray("result");
+
+        if (results == null || results.length() == 0) {
+            throw new Exception("No image received from AI");
+        }
+
+        JSONObject imageData = results.getJSONObject(0);
+
+        String imageUrl = imageData.optString("url", "");
+        String imagePath = imageData.optString("path", "");
+
+        if (imageUrl.isEmpty() || imageUrl.equals("null")) {
+            if (imagePath.isEmpty() || imagePath.equals("null")) {
+                throw new Exception("Image URL not found");
+            }
+
+            imageUrl =
+                "https://minimaxai-minimax-h3-image.hf.space/gradio_api/file="
+                + Uri.encode(imagePath, "/");
+        }
+
+        URL imageLink = new URL(imageUrl);
+
+        HttpURLConnection imageConnection =
+            (HttpURLConnection) imageLink.openConnection();
+
+        imageConnection.setConnectTimeout(30000);
+        imageConnection.setReadTimeout(120000);
+
+        InputStream imageStream = imageConnection.getInputStream();
+
+        Bitmap bitmap = BitmapFactory.decodeStream(imageStream);
+
+        imageStream.close();
+        imageConnection.disconnect();
+
+        if (bitmap == null) {
+            throw new Exception("Unable to load generated image");
+        }
+
+        runOnUiThread(() -> {
+            generatedPreview.setImageBitmap(bitmap);
+            generatedStatus.setText("✓ Image generated successfully!");
+            Button button = findGenerateButton();
+            if (button != null) {
+                button.setEnabled(true);
+                button.setText("✦ Generate Image");
+            }
+        });
+    }
+
+    Button findGenerateButton() {
+        for (int i = 0; i < layout.getChildCount(); i++) {
+            View view = layout.getChildAt(i);
+
+            if (view instanceof Button) {
+                Button button = (Button) view;
+                if (button.getText().toString().contains("Generate")) {
+                    return button;
+                }
+            }
+        }
+        return null;
     }
 
     void openGallery() {
@@ -160,11 +362,11 @@ public class MainActivity extends AppCompatActivity {
 
             try {
                 imagePreview.setImageURI(selectedImageUri);
-                imagePreview.setVisibility(android.view.View.VISIBLE);
+                imagePreview.setVisibility(View.VISIBLE);
                 imageStatus.setText("✓ Image selected successfully");
 
                 Toast.makeText(this,
-                    "Image uploaded successfully!",
+                    "Image selected successfully!",
                     Toast.LENGTH_SHORT).show();
 
             } catch (Exception e) {
@@ -189,9 +391,11 @@ public class MainActivity extends AppCompatActivity {
         button.setTextColor(white);
         button.setTextSize(15);
         button.setAllCaps(false);
+
         button.setBackgroundTintList(
             android.content.res.ColorStateList.valueOf(purple)
         );
+
         return button;
     }
 
