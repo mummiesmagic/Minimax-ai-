@@ -2,13 +2,12 @@
 package com.minimax.aistudio;
 
 import android.os.Bundle;
+import android.content.Intent;
+import android.net.Uri;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.view.Gravity;
-import android.view.View;
 import android.widget.*;
-import android.text.InputType;
-
 import androidx.appcompat.app.AppCompatActivity;
 
 public class MainActivity extends AppCompatActivity {
@@ -19,7 +18,10 @@ public class MainActivity extends AppCompatActivity {
 
     LinearLayout layout;
     EditText prompt;
+    ImageView imagePreview;
+    TextView imageStatus;
     String resolution = "4 MP";
+    Uri selectedImageUri = null;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -62,14 +64,29 @@ public class MainActivity extends AppCompatActivity {
 
         addHeading("Upload Picture");
 
-        Button upload = makeButton("＋  Upload Image");
+        Button upload = makeButton("＋ Upload Image");
         layout.addView(upload);
 
-        upload.setOnClickListener(v ->
-            Toast.makeText(this,
-                "Image upload will be connected next.",
-                Toast.LENGTH_SHORT).show()
-        );
+        imagePreview = new ImageView(this);
+        imagePreview.setVisibility(android.view.View.GONE);
+        imagePreview.setAdjustViewBounds(true);
+        imagePreview.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        imagePreview.setBackgroundColor(Color.rgb(39, 36, 47));
+
+        LinearLayout.LayoutParams imageParams =
+            new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 500
+            );
+        imageParams.setMargins(0, 15, 0, 5);
+        layout.addView(imagePreview, imageParams);
+
+        imageStatus = new TextView(this);
+        imageStatus.setText("No image selected");
+        imageStatus.setTextColor(Color.LTGRAY);
+        imageStatus.setTextSize(13);
+        layout.addView(imageStatus);
+
+        upload.setOnClickListener(v -> openGallery());
 
         addHeading("Describe Your Image");
 
@@ -88,7 +105,7 @@ public class MainActivity extends AppCompatActivity {
         spacing.setHeight(20);
         layout.addView(spacing);
 
-        Button generate = makeButton("✦  Generate Image");
+        Button generate = makeButton("✦ Generate Image");
         layout.addView(generate);
 
         generate.setOnClickListener(v -> {
@@ -114,11 +131,46 @@ public class MainActivity extends AppCompatActivity {
         layout.addView(preview);
 
         TextView footer = new TextView(this);
-        footer.setText("MiniMax AI Studio  •  Version 1.0");
+        footer.setText("MiniMax AI Studio • Version 1.0");
         footer.setTextColor(Color.GRAY);
         footer.setGravity(Gravity.CENTER);
         footer.setPadding(0, 30, 0, 10);
         layout.addView(footer);
+    }
+
+    void openGallery() {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("image/*");
+        startActivityForResult(intent, 100);
+    }
+
+    @Override
+    protected void onActivityResult(
+        int requestCode, int resultCode, Intent data
+    ) {
+        super.onActivityResult(requestCode, resultCode, data);
+
+        if (requestCode == 100 &&
+            resultCode == RESULT_OK &&
+            data != null &&
+            data.getData() != null) {
+
+            selectedImageUri = data.getData();
+
+            try {
+                imagePreview.setImageURI(selectedImageUri);
+                imagePreview.setVisibility(android.view.View.VISIBLE);
+                imageStatus.setText("✓ Image selected successfully");
+
+                Toast.makeText(this,
+                    "Image uploaded successfully!",
+                    Toast.LENGTH_SHORT).show();
+
+            } catch (Exception e) {
+                imageStatus.setText("Unable to display image");
+            }
+        }
     }
 
     void addHeading(String text) {
@@ -149,6 +201,7 @@ public class MainActivity extends AppCompatActivity {
         button.setTextSize(13);
         button.setAllCaps(false);
         button.setTextColor(white);
+
         button.setBackgroundTintList(
             android.content.res.ColorStateList.valueOf(
                 value.equals(resolution) ? purple :
@@ -164,12 +217,10 @@ public class MainActivity extends AppCompatActivity {
 
         button.setOnClickListener(v -> {
             resolution = value;
-            Toast.makeText(this,
-                "Selected: " + resolution,
-                Toast.LENGTH_SHORT).show();
 
             for (int i = 0; i < parent.getChildCount(); i++) {
                 Button b = (Button) parent.getChildAt(i);
+
                 b.setBackgroundTintList(
                     android.content.res.ColorStateList.valueOf(
                         b.getText().toString().equals(resolution)
@@ -177,6 +228,10 @@ public class MainActivity extends AppCompatActivity {
                     )
                 );
             }
+
+            Toast.makeText(this,
+                "Selected: " + resolution,
+                Toast.LENGTH_SHORT).show();
         });
     }
 }
